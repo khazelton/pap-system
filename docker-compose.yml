@@ -1,0 +1,54 @@
+version: "3.8"
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      POSTGRES_USER: pap_admin
+      POSTGRES_PASSWORD: securepassword
+      POSTGRES_DB: papdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  opa:
+    image: openpolicyagent/opa:latest
+    container_name: opa
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./opa/policy:/policies
+      - ./opa/data:/data
+    command:
+      - "run"
+      - "--server"
+      - "--addr=0.0.0.0:8181"
+      - "--bundle-dir=/policies"
+
+  python_server:
+    build: ./python_server
+    container_name: python_server
+    ports:
+      - "8000:8000"
+    depends_on:
+      - opa
+      - postgres
+    environment:
+      - OPA_ADDR=http://opa:8181
+      - DATABASE_URL=postgresql://pap_admin:securepassword@postgres:5432/papdb
+
+  julia_server:
+    build: ./julia_server
+    container_name: julia_server
+    ports:
+      - "8080:8080"
+    depends_on:
+      - opa
+      - postgres
+    environment:
+      - OPA_ADDR=http://opa:8181
+      - DATABASE_URL=postgresql://pap_admin:securepassword@postgres:5432/papdb
+
+volumes:
+  postgres_data:

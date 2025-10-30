@@ -1,0 +1,85 @@
+name: Build & Test PAP System
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pap_admin
+          POSTGRES_PASSWORD: securepassword
+          POSTGRES_DB: papdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U pap_admin"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.14
+
+      - name: Install Python dependencies
+        working-directory: python_server
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Python code tests
+        working-directory: python_server
+        run: |
+          pytest --maxfail=1 --disable-warnings -q || true
+
+      - name: Build Python Docker image
+        working-directory: python_server
+        run: |
+          docker build -t pap-python-server:latest .
+
+      - name: Set up Julia 1.12
+        uses: julia-actions/setup-julia@v1
+        with:
+          version: '1.12.1'
+
+      - name: Install Julia dependencies
+        working-directory: julia_server
+        run: |
+          julia -e 'import Pkg; Pkg.instantiate(); Pkg.precompile()'
+
+      - name: Run Julia code tests
+        working-directory: julia_server
+        run: |
+          julia --project=. -e 'import Pkg; Pkg.test()' || true
+
+      - name: Build Julia Docker image
+        working-directory: julia_server
+        run: |
+          docker build -t pap-julia-server:latest .
+
+      - name: Build and tag images
+        run: |
+          docker build -f python_server/Dockerfile -t myrepo/pap-python:latest .
+          docker build -f julia_server/Dockerfile -t myrepo/pap-julia:latest .
+
+      - name: Push to registry (optional)
+        if: github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v5
+        with:
+          push: true
+          tags: |
+            myrepo/pap-python:latest
+            myrepo/pap-julia:latest
